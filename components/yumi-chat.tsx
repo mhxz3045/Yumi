@@ -22,7 +22,6 @@ export function YumiChat({ user, initialConversations, initialConversationId, in
   const [image, setImage] = useState<ImageAttachment | null>(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  const [voiceMode, setVoiceMode] = useState(false)
   const [voiceScreen, setVoiceScreen] = useState(false)
   const [recording, setRecording] = useState(false)
   const [microphoneGranted, setMicrophoneGranted] = useState(false)
@@ -47,7 +46,7 @@ export function YumiChat({ user, initialConversations, initialConversationId, in
   const lastAnswer = [...messages].reverse().find((item) => item.role === 'assistant')?.content ?? ''
   const voiceActivity = recording
     ? { state: 'listening', label: 'Ouvindo você' }
-    : transcribing || (busy && voiceMode)
+    : transcribing || (busy && voiceScreen)
       ? { state: 'thinking', label: 'Pensando na resposta' }
       : speakingMessageId
         ? { state: 'speaking', label: 'Falando com você' }
@@ -77,6 +76,35 @@ export function YumiChat({ user, initialConversations, initialConversationId, in
     return () => window.removeEventListener('keydown', onKey)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [voiceScreen])
+
+  useEffect(() => {
+    if (!voiceScreen) return
+    let status: PermissionStatus | undefined
+    const apply = (state: PermissionState) => { setMicrophoneGranted(state === 'granted'); setMicrophoneDenied(state === 'denied') }
+    navigator.permissions?.query({ name: 'microphone' as PermissionName })
+      .then((result) => { status = result; apply(result.state); result.onchange = () => apply(result.state) })
+      .catch(() => {})
+    return () => { if (status) status.onchange = null }
+  }, [voiceScreen])
+
+  async function requestMicrophone() {
+    setError('')
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setError('Este navegador ou endereço não permite usar o microfone. Abra o site por HTTPS em Chrome, Edge ou Safari.')
+      return
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+      stream.getTracks().forEach((track) => track.stop())
+      setMicrophoneGranted(true)
+      setMicrophoneDenied(false)
+    } catch (caught) {
+      const blocked = caught instanceof DOMException && (caught.name === 'NotAllowedError' || caught.name === 'SecurityError')
+      setMicrophoneGranted(false)
+      setMicrophoneDenied(blocked)
+      if (!blocked) setError('Não encontrei um microfone. Confira se ele está conectado e tente de novo.')
+    }
+  }
 
   function openVoiceScreen() {
     setError('')
@@ -240,9 +268,8 @@ export function YumiChat({ user, initialConversations, initialConversationId, in
       setRecording(false)
       const permissionWasDenied = caught instanceof DOMException && (caught.name === 'NotAllowedError' || caught.name === 'SecurityError')
       setMicrophoneDenied(permissionWasDenied)
-      setError(permissionWasDenied
-        ? 'O navegador bloqueou o microfone. Autorize-o nas permissões deste site e toque no botão para tentar novamente.'
-        : 'Não foi possível acessar o microfone. Confira se ele está conectado e tente novamente.')
+      if (permissionWasDenied) setMicrophoneGranted(false)
+      else setError('Não foi possível acessar o microfone. Confira se ele está conectado e tente novamente.')
     }
   }
 
@@ -285,7 +312,7 @@ export function YumiChat({ user, initialConversations, initialConversationId, in
       const assistantMessageId = crypto.randomUUID()
       setMessages((previous) => [...previous, { id: assistantMessageId, role: 'assistant', content: data.answer }])
       setConversations((previous) => [{ id: data.conversationId, title: data.title, updatedAt: new Date().toISOString() }, ...previous.filter((item) => item.id !== data.conversationId)])
-      if (forceVoice || voiceMode) await speakMessage(assistantMessageId, data.answer)
+      if (forceVoice) await speakMessage(assistantMessageId, data.answer)
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Ocorreu um erro. Tente novamente.')
       setMessages((previous) => previous.filter((item) => item.id !== userMessage.id))
@@ -347,8 +374,8 @@ export function YumiChat({ user, initialConversations, initialConversationId, in
           <div className="yumi-composer-wrap"><form className="yumi-composer" onSubmit={(event) => void sendMessage(event)}>
             {image && <div className="yumi-attachment-preview"><img src={image.preview} alt={`Prévia de ${image.name}`} /><span style={{ color: '#ccc', maxWidth: 180, overflow: 'hidden', textOverflow: 'ellipsis', fontSize: 12 }}>{image.name}</span><button type="button" className="yumi-icon-button" aria-label="Remover imagem" onClick={() => setImage(null)}><X size={15} /></button></div>}
             <textarea ref={textRef} value={text} onChange={(event) => setText(event.target.value)} onKeyDown={onKeyDown} rows={1} placeholder="Pergunte qualquer coisa à Yumi…" aria-label="Mensagem para Yumi" />
-            <div className="yumi-composer-tools"><button type="button" className="yumi-icon-button" aria-label={voiceMode ? 'Desativar narração das respostas' : 'Ativar narração das respostas'} title={voiceMode ? 'Desativar narração' : 'Ativar narração'} aria-pressed={voiceMode} onClick={() => setVoiceMode((enabled) => !enabled)} disabled={busy}>{voiceMode ? <Volume2 size={18} /> : <VolumeX size={18} />}</button><button type="button" className="yumi-icon-button" aria-label="Enviar imagem da galeria" title="Anexar imagem" onClick={() => fileRef.current?.click()}><Paperclip size={18} /></button><button type="button" className="yumi-icon-button" aria-label="Tirar foto" title="Tirar foto" onClick={() => cameraRef.current?.click()}><Camera size={18} /></button><input ref={fileRef} type="file" accept="image/*" hidden onChange={(event) => void selectImage(event)} /><input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(event) => void selectImage(event)} /><span className="yumi-composer-hint">A Yumi pode cometer erros. Confira informações importantes.</span><span className="yumi-composer-spacer"/><button type="submit" className="yumi-send" aria-label="Enviar mensagem" disabled={busy || (!text.trim() && !image)}><Send size={17} /></button></div>
-          </form>{voiceMode && <p className="yumi-footer-note" role="status">Narração ativa: a Yumi lê as respostas em voz alta.</p>}{!voiceScreen && error && <p role="alert" className="yumi-error">{error}</p>}<p className="yumi-footer-note">Diga “lembre que…” para a Yumi guardar algo para conversas futuras.</p></div>
+            <div className="yumi-composer-tools"><button type="button" className="yumi-icon-button" aria-label="Enviar imagem da galeria" title="Anexar imagem" onClick={() => fileRef.current?.click()}><Paperclip size={18} /></button><button type="button" className="yumi-icon-button" aria-label="Tirar foto" title="Tirar foto" onClick={() => cameraRef.current?.click()}><Camera size={18} /></button><input ref={fileRef} type="file" accept="image/*" hidden onChange={(event) => void selectImage(event)} /><input ref={cameraRef} type="file" accept="image/*" capture="environment" hidden onChange={(event) => void selectImage(event)} /><span className="yumi-composer-hint">A Yumi pode cometer erros. Confira informações importantes.</span><span className="yumi-composer-spacer"/><button type="submit" className="yumi-send" aria-label="Enviar mensagem" disabled={busy || (!text.trim() && !image)}><Send size={17} /></button></div>
+          </form>{!voiceScreen && error && <p role="alert" className="yumi-error">{error}</p>}<p className="yumi-footer-note">Diga “lembre que…” para a Yumi guardar algo para conversas futuras.</p></div>
         </div>
       </section>
       {voiceScreen && (
@@ -364,10 +391,36 @@ export function YumiChat({ user, initialConversations, initialConversationId, in
             <span className="yumi-voice-label">{voiceActivity?.label ?? 'Estou aqui para ouvir você'}</span>
           </div>
           {lastAnswer && !recording && <div className="yumi-voice-caption">{lastAnswer}</div>}
-          <button type="button" className="yumi-voice-action" onClick={() => void toggleRecording()} disabled={busy || transcribing} aria-label={recording ? 'Parar gravação e enviar para Yumi' : 'Falar com a Yumi'} aria-pressed={recording}>
-            {recording ? <MicOff size={19} /> : <Mic size={19} />}
-            <span>{recording ? 'Parar e enviar' : busy || transcribing ? 'A Yumi está preparando a resposta…' : microphoneDenied ? 'Tentar permitir microfone' : microphoneGranted ? 'Falar com a Yumi' : 'Permitir microfone e falar'}</span>
-          </button>
+          {!microphoneGranted ? (
+            <div className="yumi-mic-card" role="group" aria-label="Permissão do microfone">
+              <span className="yumi-mic-card-icon"><Mic size={22} /></span>
+              <strong>{microphoneDenied ? 'O microfone está bloqueado' : 'Permita o microfone para conversar'}</strong>
+              {microphoneDenied ? (
+                <>
+                  <p>O navegador está bloqueando o microfone neste site. Para liberar:</p>
+                  <ol>
+                    <li>Toque no cadeado 🔒 (ou nos ajustes) ao lado do endereço do site.</li>
+                    <li>Abra <b>Permissões</b> e escolha <b>Microfone → Permitir</b>.</li>
+                    <li>Volte aqui e toque em “Já permiti”.</li>
+                  </ol>
+                  <div className="yumi-mic-actions">
+                    <button type="button" className="yumi-voice-action" onClick={() => void requestMicrophone()}>Já permiti, tentar de novo</button>
+                    <button type="button" className="yumi-mic-secondary" onClick={() => window.location.reload()}>Recarregar a página</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p>A Yumi só usa o microfone enquanto você estiver falando com ela. Toque no botão e escolha <b>Permitir</b> na janelinha do navegador.</p>
+                  <button type="button" className="yumi-voice-action" onClick={() => void requestMicrophone()}><Mic size={19} /><span>Permitir microfone</span></button>
+                </>
+              )}
+            </div>
+          ) : (
+            <button type="button" className="yumi-voice-action" onClick={() => void toggleRecording()} disabled={busy || transcribing} aria-label={recording ? 'Parar gravação e enviar para Yumi' : 'Falar com a Yumi'} aria-pressed={recording}>
+              {recording ? <MicOff size={19} /> : <Mic size={19} />}
+              <span>{recording ? 'Parar e enviar' : busy || transcribing ? 'A Yumi está preparando a resposta…' : 'Toque para falar'}</span>
+            </button>
+          )}
           {error && <p className="yumi-voice-error" role="alert">{error}</p>}
           <p>Seu áudio só é enviado para transcrição quando você toca no botão. Pressione Esc para voltar ao chat.</p>
         </div>
