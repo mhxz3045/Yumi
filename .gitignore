@@ -1,0 +1,15 @@
+node_modules
+.next
+out
+build
+dist
+.env*
+!.env.example
+.vercel
+.DS_Store
+
+# banco SQLite local
+data
+*.db
+*.db-wal
+*.db-shm
