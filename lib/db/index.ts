@@ -1,19 +1,19 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import Database from 'better-sqlite3'
-import { drizzle } from 'drizzle-orm/better-sqlite3'
+import { createClient, type Client } from '@libsql/client'
+import { drizzle } from 'drizzle-orm/libsql'
 import * as schema from './schema'
 
 /**
- * Banco SQLite local (um único arquivo).
- * Por padrão fica em ./data/yumi.db — mude com a variável SQLITE_PATH se quiser.
- * Todas as tabelas são criadas automaticamente na primeira execução.
+ * Banco SQLite (libsql). Por padrão é um arquivo local:
+ *  - fora da Vercel: ./data/yumi.db
+ *  - na Vercel: /tmp/yumi.db (único lugar gravável; é temporário)
+ * Se quiser dados permanentes na Vercel, defina TURSO_DATABASE_URL e TURSO_AUTH_TOKEN
+ * (Turso é SQLite hospedado) — o código é o mesmo.
+ * Também dá para escolher o arquivo com SQLITE_PATH.
  */
-// Na Vercel (e em outros ambientes serverless) só a pasta /tmp aceita escrita.
-const defaultPath = process.env.VERCEL
-  ? path.join('/tmp', 'yumi.db')
-  : path.join(process.cwd(), 'data', 'yumi.db')
-const databasePath = process.env.SQLITE_PATH ? path.resolve(process.env.SQLITE_PATH) : defaultPath
+const defaultPath = process.env.VERCEL ? path.join('/tmp', 'yumi.db') : path.join(process.cwd(), 'data', 'yumi.db')
+const filePath = process.env.SQLITE_PATH ? path.resolve(process.env.SQLITE_PATH) : defaultPath
 
 const NOW_MS = "CAST(strftime('%s','now') AS INTEGER) * 1000"
 
@@ -101,29 +101,34 @@ CREATE TABLE IF NOT EXISTS "yumi_settings" (
 );
 `
 
-function openAt(file: string) {
+function localClient(file: string) {
   fs.mkdirSync(path.dirname(file), { recursive: true })
-  const sqlite = new Database(file)
-  try { sqlite.pragma('journal_mode = WAL') } catch { /* alguns discos não aceitam WAL */ }
-  sqlite.pragma('foreign_keys = ON')
-  sqlite.pragma('busy_timeout = 5000')
-  sqlite.exec(createTablesSql)
-  return sqlite
+  return createClient({ url: `file:${file}` })
 }
 
-function openDatabase() {
-  try {
-    return openAt(databasePath)
-  } catch (error) {
-    // Se o local escolhido não aceitar escrita, usa a pasta temporária em vez de derrubar o site.
-    console.error('[yumi] Não foi possível abrir o SQLite em', databasePath, error)
-    return openAt(path.join('/tmp', 'yumi.db'))
+async function openDatabase(): Promise<Client> {
+  if (process.env.TURSO_DATABASE_URL) {
+    const remote = createClient({ url: process.env.TURSO_DATABASE_URL, authToken: process.env.TURSO_AUTH_TOKEN })
+    await remote.executeMultiple(createTablesSql)
+    return remote
   }
+  let client: Client
+  try {
+    client = localClient(filePath)
+    await client.executeMultiple(createTablesSql)
+  } catch (error) {
+    console.error('[yumi] Não foi possível abrir o SQLite em', filePath, error)
+    client = localClient(path.join('/tmp', 'yumi.db'))
+    await client.executeMultiple(createTablesSql)
+  }
+  try { await client.execute('PRAGMA foreign_keys = ON') } catch { /* ignora */ }
+  return client
 }
 
-// Reaproveita a mesma conexão durante o hot reload do `next dev`.
-const globalForDb = globalThis as unknown as { __yumiSqlite?: Database.Database }
-export const sqlite = globalForDb.__yumiSqlite ?? openDatabase()
-if (process.env.NODE_ENV !== 'production') globalForDb.__yumiSqlite = sqlite
+const globalForDb = globalThis as unknown as { __yumiClient?: Promise<Client> }
+const clientPromise = globalForDb.__yumiClient ?? openDatabase()
+globalForDb.__yumiClient = clientPromise
 
+// Top-level await: o banco fica pronto (tabelas criadas) antes de qualquer consulta.
+export const sqlite = await clientPromise
 export const db = drizzle(sqlite, { schema })
