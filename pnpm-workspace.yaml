@@ -3,7 +3,3 @@ pmOnFail: ignore
 minimumReleaseAgeExclude:
   - '@next/*'
   - next
-
-# Permite compilar o SQLite nativo ao instalar com pnpm
-onlyBuiltDependencies:
-  - better-sqlite3
