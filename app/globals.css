@@ -201,6 +201,16 @@ body { background:#0e0b14; }
 @keyframes yumi-rec { 50% { box-shadow:0 0 0 12px #ef444422, 0 12px 36px #ef444488; } }
 .yumi-voice-error { color:#fda4af !important; }
 
+.yumi-mic-card { display:flex; flex-direction:column; align-items:center; gap:10px; width:min(100%,430px); padding:20px; border:1px solid #ffffff22; border-radius:22px; background:#ffffff0f; text-align:center; animation:yumi-rise .4s ease both; }
+.yumi-mic-card-icon { display:grid; place-items:center; width:48px; height:48px; border-radius:50%; background:var(--y-grad); color:#fff; box-shadow:0 8px 26px #8b5cf666; animation:yumi-glow 2.6s ease-in-out infinite; }
+.yumi-mic-card strong { color:#fff; font-size:16px; }
+.yumi-mic-card p { margin:0; color:#cfc6e4; font-size:13px; line-height:1.55; }
+.yumi-mic-card ol { margin:0; padding:0 0 0 20px; color:#e3dcf2; font-size:13px; line-height:1.7; text-align:left; }
+.yumi-mic-actions { display:flex; flex-direction:column; gap:8px; width:100%; margin-top:6px; }
+.yumi-mic-actions .yumi-voice-action { min-height:48px; padding:0 18px; font-size:14px; }
+.yumi-mic-secondary { min-height:42px; border:1px solid #ffffff2e; border-radius:999px; background:transparent; color:#e3dcf2; font-size:13px; transition:background .2s; }
+.yumi-mic-secondary:hover { background:#ffffff14; }
+
 /* ============ memória ============ */
 .yumi-modal-backdrop { position:fixed; z-index:30; inset:0; display:grid; place-items:center; padding:20px; background:#0009; backdrop-filter:blur(6px); animation:yumi-fade .25s ease both; }
 .yumi-memory-dialog { width:min(100%,560px); max-height:min(80dvh,620px); display:flex; flex-direction:column; padding:22px; border:1px solid #3a3050; border-radius:24px; background:#150f1f; box-shadow:0 24px 80px #000a; animation:yumi-rise .3s ease both; }
@@ -254,4 +264,3 @@ body { background:#0e0b14; }
 .admin-input { width:100%; padding:11px 13px; border:1px solid #393939; border-radius:10px; outline:none; background:#111; color:#f4f4f4; }
 .admin-key-form { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr) auto; gap:9px; margin:22px 0 24px; }
 .admin-table-row { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto; gap:14px; align-items:center; padding:13px 0; border-bottom:1px solid #2b2b2b; }
-
