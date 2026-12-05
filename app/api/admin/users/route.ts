@@ -19,12 +19,12 @@ export async function DELETE(request: Request) {
   if (!userId || userId.length > 128) return NextResponse.json({ error: 'Usuário inválido.' }, { status: 400 })
   const [account] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId)).limit(1)
   if (!account) return NextResponse.json({ error: 'Usuário não encontrado.' }, { status: 404 })
-  db.transaction((tx) => {
-    tx.delete(messages).where(eq(messages.userId, userId)).run()
-    tx.delete(conversations).where(eq(conversations.userId, userId)).run()
-    tx.delete(memories).where(eq(memories.userId, userId)).run()
-    tx.delete(verification).where(eq(verification.identifier, account.email)).run()
-    tx.delete(user).where(eq(user.id, userId)).run()
+  await db.transaction(async (tx) => {
+    await tx.delete(messages).where(eq(messages.userId, userId))
+    await tx.delete(conversations).where(eq(conversations.userId, userId))
+    await tx.delete(memories).where(eq(memories.userId, userId))
+    await tx.delete(verification).where(eq(verification.identifier, account.email))
+    await tx.delete(user).where(eq(user.id, userId))
   })
   return NextResponse.json({ ok: true })
 }
